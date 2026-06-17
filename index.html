@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>企业资产折旧测算工具</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app-container">
+        <header class="app-header">
+            <div class="header-title">
+                <h1>企业资产折旧测算工具</h1>
+                <span class="subtitle">财务预算编制辅助插件</span>
+            </div>
+            <div class="header-actions">
+                <button class="btn btn-secondary" id="btnSaveParams">保存参数</button>
+                <button class="btn btn-secondary" id="btnLoadParams">加载参数</button>
+                <button class="btn btn-primary" id="btnExportAll">导出全部</button>
+            </div>
+        </header>
+
+        <nav class="tab-nav">
+            <button class="tab-btn active" data-tab="import">资产导入</button>
+            <button class="tab-btn" data-tab="params">参数设置</button>
+            <button class="tab-btn" data-tab="result">测算结果</button>
+            <button class="tab-btn" data-tab="compare">方案对比</button>
+        </nav>
+
+        <main class="tab-content">
+            <section class="tab-pane active" id="tab-import">
+                <div class="pane-header">
+                    <h2>资产清单导入</h2>
+                    <div class="pane-actions">
+                        <button class="btn btn-primary" id="btnPasteArea">粘贴区域</button>
+                        <button class="btn btn-secondary" id="btnAddRow">添加行</button>
+                        <button class="btn btn-danger" id="btnClearAll">清空全部</button>
+                        <button class="btn btn-secondary" id="btnLoadDemo">加载示例</button>
+                    </div>
+                </div>
+
+                <div class="paste-section">
+                    <div class="section-title">
+                        <span>批量粘贴（支持从Excel复制）</span>
+                        <span class="hint">格式：资产名称 | 资产类别 | 购置金额 | 使用部门 | 备注</span>
+                    </div>
+                    <textarea id="pasteArea" placeholder="请从Excel复制资产清单粘贴到此处，每行一条记录，列之间用Tab或逗号分隔&#10;示例：&#10;办公电脑	电子设备	5000	行政部	&#10;生产设备	机器设备	120000	生产部	2023年购入"></textarea>
+                    <div class="paste-actions">
+                        <button class="btn btn-primary" id="btnParsePaste">解析粘贴内容</button>
+                        <button class="btn btn-secondary" id="btnClearPaste">清空粘贴区</button>
+                    </div>
+                </div>
+
+                <div class="table-section">
+                    <div class="section-title">
+                        <span>资产清单</span>
+                        <span class="hint" id="assetCount">共 0 项资产</span>
+                    </div>
+                    <div class="table-container">
+                        <table id="assetTable" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 40px;">序号</th>
+                                    <th>资产名称</th>
+                                    <th>资产类别</th>
+                                    <th style="width: 120px;">购置金额(元)</th>
+                                    <th>使用部门</th>
+                                    <th style="width: 100px;">使用年限(年)</th>
+                                    <th style="width: 110px;">启用日期</th>
+                                    <th style="width: 80px;">残值率(%)</th>
+                                    <th>备注</th>
+                                    <th style="width: 60px;">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="assetTableBody">
+                                <tr class="empty-row">
+                                    <td colspan="10">暂无资产数据，请粘贴或手动添加</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="batch-section">
+                    <div class="section-title"><span>批量调整</span></div>
+                    <div class="batch-form">
+                        <div class="form-group">
+                            <label>统一调整年限</label>
+                            <input type="number" id="batchYears" min="1" max="50" placeholder="年">
+                        </div>
+                        <div class="form-group">
+                            <label>统一残值率</label>
+                            <input type="number" id="batchSalvage" min="0" max="100" step="0.1" placeholder="%">
+                        </div>
+                        <div class="form-group">
+                            <label>统一启用日期</label>
+                            <input type="date" id="batchDate">
+                        </div>
+                        <div class="form-group">
+                            <label>应用范围</label>
+                            <select id="batchScope">
+                                <option value="all">全部资产</option>
+                                <option value="selected">选中资产</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-primary" id="btnBatchApply">批量应用</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="tab-pane" id="tab-params">
+                <div class="pane-header">
+                    <h2>测算参数设置</h2>
+                    <div class="pane-actions">
+                        <button class="btn btn-primary" id="btnCalculate">开始测算</button>
+                    </div>
+                </div>
+
+                <div class="params-grid">
+                    <div class="param-card">
+                        <h3>折旧方法</h3>
+                        <div class="method-options">
+                            <label class="radio-option">
+                                <input type="radio" name="deprMethod" value="straight" checked>
+                                <span class="radio-label">平均年限法（直线法）</span>
+                                <span class="method-desc">每年折旧额相等，最常用的折旧方法</span>
+                            </label>
+                            <label class="radio-option">
+                                <input type="radio" name="deprMethod" value="double">
+                                <span class="radio-label">双倍余额递减法</span>
+                                <span class="method-desc">加速折旧，前期折旧多，后期少</span>
+                            </label>
+                            <label class="radio-option">
+                                <input type="radio" name="deprMethod" value="sumyears">
+                                <span class="radio-label">年数总和法</span>
+                                <span class="method-desc">加速折旧，按年数逐年递减</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="param-card">
+                        <h3>测算期间</h3>
+                        <div class="form-group">
+                            <label>测算起始年度</label>
+                            <input type="number" id="calcStartYear" min="2000" max="2100" value="2024">
+                        </div>
+                        <div class="form-group">
+                            <label>测算年度数</label>
+                            <input type="number" id="calcYears" min="1" max="30" value="5">
+                        </div>
+                        <div class="form-group">
+                            <label>预算年度</label>
+                            <input type="number" id="budgetYear" min="2000" max="2100" value="2025">
+                        </div>
+                    </div>
+
+                    <div class="param-card">
+                        <h3>默认参数</h3>
+                        <div class="form-group">
+                            <label>默认使用年限</label>
+                            <input type="number" id="defaultYears" min="1" max="50" value="5">
+                            <span class="unit">年</span>
+                        </div>
+                        <div class="form-group">
+                            <label>默认残值率</label>
+                            <input type="number" id="defaultSalvage" min="0" max="100" step="0.1" value="5">
+                            <span class="unit">%</span>
+                        </div>
+                    </div>
+
+                    <div class="param-card">
+                        <h3>提醒设置</h3>
+                        <div class="form-group">
+                            <label>即将折旧完毕提醒</label>
+                            <input type="number" id="warnMonths" min="1" max="60" value="6">
+                            <span class="unit">个月内</span>
+                        </div>
+                        <div class="form-group checkbox-group">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="warnEnable" checked>
+                                启用提醒标记
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="param-card">
+                    <h3>类别年限预设</h3>
+                    <div class="category-presets">
+                        <div class="preset-item">
+                            <span class="preset-name">房屋建筑物</span>
+                            <input type="number" class="preset-years" data-category="房屋建筑物" value="20">
+                            <span class="unit">年</span>
+                        </div>
+                        <div class="preset-item">
+                            <span class="preset-name">机器设备</span>
+                            <input type="number" class="preset-years" data-category="机器设备" value="10">
+                            <span class="unit">年</span>
+                        </div>
+                        <div class="preset-item">
+                            <span class="preset-name">运输工具</span>
+                            <input type="number" class="preset-years" data-category="运输工具" value="4">
+                            <span class="unit">年</span>
+                        </div>
+                        <div class="preset-item">
+                            <span class="preset-name">电子设备</span>
+                            <input type="number" class="preset-years" data-category="电子设备" value="3">
+                            <span class="unit">年</span>
+                        </div>
+                        <div class="preset-item">
+                            <span class="preset-name">办公家具</span>
+                            <input type="number" class="preset-years" data-category="办公家具" value="5">
+                            <span class="unit">年</span>
+                        </div>
+                        <button class="btn btn-secondary btn-sm" id="btnApplyPresets">按类别应用年限</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="tab-pane" id="tab-result">
+                <div class="pane-header">
+                    <h2>测算结果</h2>
+                    <div class="pane-actions">
+                        <button class="btn btn-secondary" id="btnRefreshResult">刷新测算</button>
+                        <button class="btn btn-primary" id="btnExportDetail">导出明细</button>
+                    </div>
+                </div>
+
+                <div class="summary-cards">
+                    <div class="summary-card">
+                        <div class="summary-label">资产总数</div>
+                        <div class="summary-value" id="sumTotalAssets">0</div>
+                        <div class="summary-unit">项</div>
+                    </div>
+                    <div class="summary-card">
+                        <div class="summary-label">资产原值总额</div>
+                        <div class="summary-value" id="sumTotalValue">0.00</div>
+                        <div class="summary-unit">元</div>
+                    </div>
+                    <div class="summary-card highlight">
+                        <div class="summary-label">预算年度折旧额</div>
+                        <div class="summary-value" id="sumBudgetDepr">0.00</div>
+                        <div class="summary-unit">元/年</div>
+                    </div>
+                    <div class="summary-card">
+                        <div class="summary-label">月度折旧额</div>
+                        <div class="summary-value" id="sumMonthlyDepr">0.00</div>
+                        <div class="summary-unit">元/月</div>
+                    </div>
+                    <div class="summary-card warning">
+                        <div class="summary-label">即将折旧完毕</div>
+                        <div class="summary-value" id="sumExpiring">0</div>
+                        <div class="summary-unit">项</div>
+                    </div>
+                </div>
+
+                <div class="result-section">
+                    <div class="section-title">
+                        <span>部门费用汇总（预算年度）</span>
+                    </div>
+                    <div class="table-container">
+                        <table class="data-table" id="deptSummaryTable">
+                            <thead>
+                                <tr>
+                                    <th>部门</th>
+                                    <th>资产数量</th>
+                                    <th>资产原值</th>
+                                    <th>年度折旧额</th>
+                                    <th>月度折旧额</th>
+                                    <th>占比</th>
+                                </tr>
+                            </thead>
+                            <tbody id="deptSummaryBody">
+                                <tr class="empty-row"><td colspan="6">暂无数据</td></tr>
+                            </tbody>
+                            <tfoot>
+                                <tr class="total-row">
+                                    <td>合计</td>
+                                    <td id="deptTotalCount">0</td>
+                                    <td id="deptTotalValue">0.00</td>
+                                    <td id="deptTotalDepr">0.00</td>
+                                    <td id="deptTotalMonthly">0.00</td>
+                                    <td>100%</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="result-section">
+                    <div class="section-title">
+                        <span>年度折旧明细表</span>
+                        <div class="view-toggle">
+                            <label class="radio-option inline">
+                                <input type="radio" name="resultView" value="yearly" checked>
+                                <span class="radio-label">按年度</span>
+                            </label>
+                            <label class="radio-option inline">
+                                <input type="radio" name="resultView" value="monthly">
+                                <span class="radio-label">按月度</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table class="data-table" id="detailTable">
+                            <thead id="detailTableHead"></thead>
+                            <tbody id="detailTableBody">
+                                <tr class="empty-row"><td>暂无测算数据，请先进行测算</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="result-section">
+                    <div class="section-title">
+                        <span>即将折旧完毕资产</span>
+                        <span class="hint" id="warnHint">剩余折旧期小于设定值的资产</span>
+                    </div>
+                    <div class="table-container">
+                        <table class="data-table" id="expiringTable">
+                            <thead>
+                                <tr>
+                                    <th>资产名称</th>
+                                    <th>资产类别</th>
+                                    <th>使用部门</th>
+                                    <th>资产原值</th>
+                                    <th>启用日期</th>
+                                    <th>剩余月份</th>
+                                    <th>到期日期</th>
+                                </tr>
+                            </thead>
+                            <tbody id="expiringTableBody">
+                                <tr class="empty-row"><td colspan="7">暂无即将到期资产</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section class="tab-pane" id="tab-compare">
+                <div class="pane-header">
+                    <h2>方案对比</h2>
+                    <div class="pane-actions">
+                        <button class="btn btn-primary" id="btnSaveScheme">保存当前方案</button>
+                        <button class="btn btn-secondary" id="btnLoadScheme">加载方案</button>
+                        <button class="btn btn-danger" id="btnDeleteScheme">删除方案</button>
+                    </div>
+                </div>
+
+                <div class="scheme-list">
+                    <div class="section-title"><span>已保存方案</span></div>
+                    <div class="scheme-cards" id="schemeCards">
+                        <div class="empty-scheme">暂无保存的方案</div>
+                    </div>
+                </div>
+
+                <div class="compare-section">
+                    <div class="section-title">
+                        <span>方案对比分析</span>
+                        <span class="hint">选择多个方案进行对比</span>
+                    </div>
+                    <div class="compare-table-container">
+                        <table class="data-table compare-table" id="compareTable">
+                            <thead id="compareTableHead">
+                                <tr>
+                                    <th>对比项目</th>
+                                    <th>当前方案</th>
+                                </tr>
+                            </thead>
+                            <tbody id="compareTableBody">
+                                <tr><td>资产数量</td><td>-</td></tr>
+                                <tr><td>资产原值总额</td><td>-</td></tr>
+                                <tr><td>预算年度折旧额</td><td>-</td></tr>
+                                <tr><td>月度折旧额</td><td>-</td></tr>
+                                <tr><td>折旧方法</td><td>-</td></tr>
+                                <tr><td>平均使用年限</td><td>-</td></tr>
+                                <tr><td>即将到期资产数</td><td>-</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="budget-summary">
+                    <div class="section-title"><span>预算摘要生成</span></div>
+                    <div class="budget-content">
+                        <div class="budget-text" id="budgetSummary">
+                            <p>请先进行测算，系统将自动生成预算摘要。</p>
+                        </div>
+                        <div class="budget-actions">
+                            <button class="btn btn-primary" id="btnGenerateSummary">生成预算摘要</button>
+                            <button class="btn btn-secondary" id="btnCopySummary">复制摘要</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <div class="modal" id="schemeModal" style="display: none;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3>保存方案</h3>
+                    <span class="modal-close" id="modalClose">&times;</span>
+                </div>
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>方案名称</label>
+                        <input type="text" id="schemeName" placeholder="请输入方案名称">
+                    </div>
+                    <div class="form-group">
+                        <label>方案备注</label>
+                        <textarea id="schemeRemark" rows="3" placeholder="可选：记录方案说明"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" id="modalCancel">取消</button>
+                    <button class="btn btn-primary" id="modalConfirm">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
