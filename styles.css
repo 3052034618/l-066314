@@ -272,6 +272,14 @@ body {
     background: #f5faff;
 }
 
+.data-table tbody tr.row-selected {
+    background: #fff7e6;
+}
+
+.data-table tbody tr.row-selected:hover {
+    background: #ffefbf;
+}
+
 .data-table .empty-row td {
     text-align: center;
     color: #999;

@@ -53,6 +53,17 @@ function initImportTab() {
     document.getElementById('btnLoadDemo').addEventListener('click', loadDemoData);
     document.getElementById('btnBatchApply').addEventListener('click', batchApply);
     document.getElementById('btnPasteArea').addEventListener('click', focusPasteArea);
+    
+    const checkAll = document.getElementById('checkAllAssets');
+    if (checkAll) {
+        checkAll.addEventListener('change', (e) => {
+            const checked = e.target.checked;
+            for (const asset of state.assets) {
+                asset.selected = checked;
+            }
+            renderAssetTable();
+        });
+    }
 }
 
 function focusPasteArea() {
@@ -179,31 +190,41 @@ function batchApply() {
     const date = document.getElementById('batchDate').value;
     const scope = document.getElementById('batchScope').value;
     
-    let targetAssets = state.assets;
+    if (!years && !salvage && !date) {
+        alert('请至少填写一项调整内容');
+        return;
+    }
     
-    let count = 0;
+    let targetAssets;
+    if (scope === 'selected') {
+        targetAssets = state.assets.filter(a => a.selected);
+        if (targetAssets.length === 0) {
+            alert('请先勾选要批量调整的资产行');
+            return;
+        }
+    } else {
+        targetAssets = state.assets;
+    }
+    
+    let updatedFields = 0;
     for (const asset of targetAssets) {
         if (years) {
             asset.years = parseInt(years);
-            count++;
+            updatedFields++;
         }
         if (salvage) {
             asset.salvage = parseFloat(salvage);
-            count++;
+            updatedFields++;
         }
         if (date) {
             asset.startDate = date;
-            count++;
+            updatedFields++;
         }
     }
     
-    if (count > 0) {
-        renderAssetTable();
-        state.result = null;
-        alert('批量调整完成');
-    } else {
-        alert('请至少填写一项调整内容');
-    }
+    renderAssetTable();
+    state.result = null;
+    alert(`已对 ${targetAssets.length} 项资产批量更新 ${updatedFields} 项字段`);
 }
 
 function renderAssetTable() {
@@ -213,14 +234,18 @@ function renderAssetTable() {
     countEl.textContent = `共 ${state.assets.length} 项资产`;
     
     if (state.assets.length === 0) {
-        tbody.innerHTML = '<tr class="empty-row"><td colspan="10">暂无资产数据，请粘贴或手动添加</td></tr>';
+        tbody.innerHTML = '<tr class="empty-row"><td colspan="11">暂无资产数据，请粘贴或手动添加</td></tr>';
+        const checkAll = document.getElementById('checkAllAssets');
+        if (checkAll) checkAll.checked = false;
         return;
     }
     
     let html = '';
     state.assets.forEach((asset, index) => {
+        const checked = asset.selected ? 'checked' : '';
         html += `
-            <tr data-id="${asset.id}">
+            <tr data-id="${asset.id}" class="${asset.selected ? 'row-selected' : ''}">
+                <td><input type="checkbox" class="row-checkbox" data-id="${asset.id}" ${checked}></td>
                 <td>${index + 1}</td>
                 <td><input type="text" class="col-name" value="${escapeHtml(asset.name)}"></td>
                 <td><input type="text" class="col-category" value="${escapeHtml(asset.category)}"></td>
@@ -236,14 +261,30 @@ function renderAssetTable() {
     });
     tbody.innerHTML = html;
     
+    const checkAll = document.getElementById('checkAllAssets');
+    if (checkAll) {
+        const allSelected = state.assets.every(a => a.selected);
+        checkAll.checked = allSelected && state.assets.length > 0;
+    }
+    
     tbody.querySelectorAll('input').forEach(input => {
         input.addEventListener('change', (e) => {
             const row = e.target.closest('tr');
+            if (!row) return;
             const id = row.dataset.id;
             const asset = state.assets.find(a => a.id === id);
             if (!asset) return;
             
             const className = e.target.className;
+            
+            if (className === 'row-checkbox') {
+                asset.selected = e.target.checked;
+                row.classList.toggle('row-selected', e.target.checked);
+                const allSelected = state.assets.every(a => a.selected);
+                if (checkAll) checkAll.checked = allSelected;
+                return;
+            }
+            
             let field = className.replace('col-', '');
             let value = e.target.value;
             
@@ -409,60 +450,41 @@ function calcAssetDepreciation(asset) {
     const start = new Date(startDate);
     const startYear = start.getFullYear();
     const startMonth = start.getMonth() + 1;
+    const totalMonths = years * 12;
     
-    const yearly = [];
-    const monthly = [];
+    const calcStartY = state.params.calcStartYear;
+    const calcYearCount = state.params.calcYears;
+    const calcStartDate = new Date(calcStartY, 0, 1);
+    const calcEndDate = new Date(calcStartY + calcYearCount, 0, 1);
+    
+    const monthlyArr = [];
+    let currentDate = new Date(startYear, startMonth - 1, 1);
     
     if (method === 'straight') {
-        const yearlyDepr = depreciableBase / years;
-        const monthlyDepr = yearlyDepr / 12;
+        const yearlyDeprFull = depreciableBase / years;
+        const monthlyDeprFull = yearlyDeprFull / 12;
         
-        for (let year = startYear; year < startYear + years; year++) {
-            if (year < state.params.calcStartYear || year >= state.params.calcStartYear + state.params.calcYears) continue;
+        for (let m = 0; m < totalMonths; m++) {
+            const year = currentDate.getFullYear();
+            const monthStr = `${year}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
             
-            let depr = yearlyDepr;
-            if (year === startYear) {
-                const months = 12 - startMonth + 1;
-                depr = monthlyDepr * months;
-            }
-            if (year === startYear + years - 1) {
-                const months = startMonth - 1;
-                if (months > 0) {
-                    depr = monthlyDepr * months;
-                }
+            if (currentDate >= calcStartDate && currentDate < calcEndDate) {
+                monthlyArr.push({ month: monthStr, depr: monthlyDeprFull });
             }
             
-            yearly.push({ year, depr });
-        }
-        
-        for (let m = 0; m < years * 12; m++) {
-            const date = new Date(startYear, startMonth - 1 + m, 1);
-            const monthStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-            
-            const calcStart = new Date(state.params.calcStartYear, 0, 1);
-            const calcEnd = new Date(state.params.calcStartYear + state.params.calcYears, 0, 1);
-            
-            if (date >= calcStart && date < calcEnd) {
-                monthly.push({ month: monthStr, depr: monthlyDepr });
-            }
+            currentDate.setMonth(currentDate.getMonth() + 1);
         }
     } else if (method === 'double') {
         const rate = 2 / years;
         let bookValue = value;
-        let currentDate = new Date(startYear, startMonth - 1, 1);
-        
-        const yearlyMap = {};
-        const monthlyArr = [];
-        const totalMonths = years * 12;
-        const lastTwoYearsStart = totalMonths - 24;
+        const lastTwoStart = totalMonths - 24;
         
         for (let m = 0; m < totalMonths; m++) {
             let monthDepr;
-            
-            if (m >= lastTwoYearsStart && totalMonths - m <= 24) {
-                const remainingBookValue = Math.max(bookValue, salvageValue);
-                const remainingMonths = totalMonths - m;
-                monthDepr = (remainingBookValue - salvageValue) / remainingMonths;
+            if (m >= lastTwoStart) {
+                const remaining = totalMonths - m;
+                const baseForSL = Math.max(bookValue - salvageValue, 0);
+                monthDepr = baseForSL / remaining;
             } else {
                 monthDepr = bookValue * rate / 12;
             }
@@ -470,61 +492,49 @@ function calcAssetDepreciation(asset) {
             const year = currentDate.getFullYear();
             const monthStr = `${year}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
             
-            const calcStart = new Date(state.params.calcStartYear, 0, 1);
-            const calcEnd = new Date(state.params.calcStartYear + state.params.calcYears, 0, 1);
-            
-            if (currentDate >= calcStart && currentDate < calcEnd) {
-                yearlyMap[year] = (yearlyMap[year] || 0) + monthDepr;
+            if (currentDate >= calcStartDate && currentDate < calcEndDate) {
                 monthlyArr.push({ month: monthStr, depr: monthDepr });
             }
             
             bookValue -= monthDepr;
             currentDate.setMonth(currentDate.getMonth() + 1);
         }
-        
-        for (const [year, depr] of Object.entries(yearlyMap)) {
-            yearly.push({ year: parseInt(year), depr });
-        }
-        monthly.push(...monthlyArr);
     } else if (method === 'sumyears') {
-        let sumYears = 0;
-        for (let i = 1; i <= years; i++) sumYears += i;
+        let sy = 0;
+        for (let i = 1; i <= years; i++) sy += i;
         
-        const start = new Date(startDate);
-        const yearlyMap = {};
-        const monthlyArr = [];
-        
-        let totalDeprMonths = 0;
         for (let yearIdx = 0; yearIdx < years; yearIdx++) {
-            const yearFactor = years - yearIdx;
-            const yearDeprTotal = depreciableBase * yearFactor / sumYears;
+            const factor = years - yearIdx;
+            const yearDeprTotal = depreciableBase * factor / sy;
             const monthDepr = yearDeprTotal / 12;
             
             for (let m = 0; m < 12; m++) {
-                const currentDate = new Date(start);
-                currentDate.setMonth(currentDate.getMonth() + totalDeprMonths);
+                const year = currentDate.getFullYear();
+                const monthStr = `${year}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
                 
-                const calcStart = new Date(state.params.calcStartYear, 0, 1);
-                const calcEnd = new Date(state.params.calcStartYear + state.params.calcYears, 0, 1);
-                
-                if (currentDate >= calcStart && currentDate < calcEnd) {
-                    const year = currentDate.getFullYear();
-                    const monthStr = `${year}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
-                    yearlyMap[year] = (yearlyMap[year] || 0) + monthDepr;
+                if (currentDate >= calcStartDate && currentDate < calcEndDate) {
                     monthlyArr.push({ month: monthStr, depr: monthDepr });
                 }
                 
-                totalDeprMonths++;
+                currentDate.setMonth(currentDate.getMonth() + 1);
             }
         }
-        
-        for (const [year, depr] of Object.entries(yearlyMap)) {
-            yearly.push({ year: parseInt(year), depr });
-        }
-        monthly.push(...monthlyArr);
     }
     
-    return { yearly, monthly };
+    const yearlyMap = {};
+    for (const item of monthlyArr) {
+        const y = item.month.substring(0, 4);
+        const yNum = parseInt(y);
+        yearlyMap[yNum] = (yearlyMap[yNum] || 0) + item.depr;
+    }
+    
+    const yearly = [];
+    const sortedYears = Object.keys(yearlyMap).map(Number).sort((a, b) => a - b);
+    for (const y of sortedYears) {
+        yearly.push({ year: y, depr: yearlyMap[y] });
+    }
+    
+    return { yearly, monthly: monthlyArr };
 }
 
 function calcRemainingMonths(asset) {
@@ -1018,34 +1028,92 @@ function exportDetail() {
         return;
     }
     
+    const methodName = getMethodName(state.params.method);
+    const budgetY = state.params.budgetYear;
+    
     let csv = '\ufeff';
-    csv += '资产名称,资产类别,使用部门,资产原值(元),启用日期,使用年限(年),残值率(%)';
+    
+    csv += '资产折旧测算明细\r\n';
+    csv += `折旧方法,${methodName}\r\n`;
+    csv += `预算年度,${budgetY}年\r\n`;
+    csv += `导出时间,${new Date().toLocaleString('zh-CN')}\r\n`;
+    csv += '\r\n';
     
     const years = state.result.yearlyDetail.map(y => y.year);
-    for (const year of years) {
-        csv += `,${year}年折旧(元)`;
-    }
-    csv += '\n';
     
-    for (const asset of state.assets) {
-        csv += `${asset.name},${asset.category},${asset.department},${asset.value},${asset.startDate},${asset.years},${asset.salvage}`;
+    const headers = ['序号', '资产名称', '资产类别', '使用部门', '购置金额(元)', '启用日期', '使用年限(年)', '残值率(%)', '残值(元)'];
+    for (const y of years) {
+        headers.push(`${y}年折旧(元)`);
+    }
+    headers.push(`预算年度(${budgetY}年)折旧(元)`);
+    headers.push('备注');
+    
+    csv += headers.join(',') + '\r\n';
+    
+    let totalValue = 0;
+    let totalSalvage = 0;
+    const yearTotals = {};
+    let totalBudgetDepr = 0;
+    for (const y of years) yearTotals[y] = 0;
+    
+    state.assets.forEach((asset, idx) => {
+        const row = [];
+        row.push(idx + 1);
+        row.push(`"${(asset.name || '').replace(/"/g, '""')}"`);
+        row.push(`"${(asset.category || '').replace(/"/g, '""')}"`);
+        row.push(`"${(asset.department || '').replace(/"/g, '""')}"`);
+        row.push(Number(asset.value).toFixed(2));
+        row.push(asset.startDate || '');
+        row.push(asset.years);
+        row.push(Number(asset.salvage).toFixed(2));
         
-        for (const yearData of state.result.yearlyDetail) {
-            const assetData = yearData.assets.find(a => a.assetId === asset.id);
-            csv += `,${(assetData ? assetData.depr : 0).toFixed(2)}`;
+        const salvageVal = asset.value * asset.salvage / 100;
+        row.push(salvageVal.toFixed(2));
+        
+        totalValue += Number(asset.value);
+        totalSalvage += salvageVal;
+        
+        let budgetDepr = 0;
+        for (const y of years) {
+            const yData = state.result.yearlyDetail.find(d => d.year === y);
+            let d = 0;
+            if (yData) {
+                const a = yData.assets.find(x => x.assetId === asset.id);
+                d = a ? a.depr : 0;
+            }
+            row.push(d.toFixed(2));
+            yearTotals[y] += d;
+            if (y === budgetY) budgetDepr = d;
         }
-        csv += '\n';
-    }
+        row.push(budgetDepr.toFixed(2));
+        totalBudgetDepr += budgetDepr;
+        
+        row.push(`"${(asset.remark || '').replace(/"/g, '""')}"`);
+        
+        csv += row.join(',') + '\r\n';
+    });
     
-    csv += ',合计,,';
-    let totalValue = state.assets.reduce((sum, a) => sum + a.value, 0);
-    csv += `${totalValue.toFixed(2)},,,`;
-    for (const yearData of state.result.yearlyDetail) {
-        csv += `,${yearData.totalDepr.toFixed(2)}`;
-    }
-    csv += '\n';
+    csv += '\r\n';
     
-    downloadFile(csv, `折旧明细_${state.params.budgetYear}年.csv`, 'text/csv;charset=utf-8');
+    const totalRow = [];
+    totalRow.push('');
+    totalRow.push('合计');
+    totalRow.push('');
+    totalRow.push('');
+    totalRow.push(totalValue.toFixed(2));
+    totalRow.push('');
+    totalRow.push('');
+    totalRow.push('');
+    totalRow.push(totalSalvage.toFixed(2));
+    for (const y of years) {
+        totalRow.push(yearTotals[y].toFixed(2));
+    }
+    totalRow.push(totalBudgetDepr.toFixed(2));
+    totalRow.push('');
+    
+    csv += totalRow.join(',') + '\r\n';
+    
+    downloadFile(csv, `折旧测算明细_${budgetY}年度.csv`, 'text/csv;charset=utf-8');
 }
 
 function exportAll() {
@@ -1055,11 +1123,40 @@ function exportAll() {
     }
     
     let csv = '\ufeff';
-    csv += '序号,资产名称,资产类别,购置金额(元),使用部门,使用年限(年),启用日期,残值率(%),备注\n';
+    csv += '资产清单\r\n';
+    csv += `导出时间,${new Date().toLocaleString('zh-CN')}\r\n`;
+    csv += `资产总数,${state.assets.length} 项\r\n`;
+    csv += '\r\n';
+    
+    const headers = ['序号', '资产名称', '资产类别', '使用部门', '购置金额(元)', '使用年限(年)', '启用日期', '残值率(%)', '残值(元)', '备注'];
+    csv += headers.join(',') + '\r\n';
+    
+    let totalValue = 0;
+    let totalSalvage = 0;
     
     state.assets.forEach((asset, idx) => {
-        csv += `${idx + 1},${asset.name},${asset.category},${asset.value},${asset.department},${asset.years},${asset.startDate},${asset.salvage},${asset.remark}\n`;
+        const row = [];
+        row.push(idx + 1);
+        row.push(`"${(asset.name || '').replace(/"/g, '""')}"`);
+        row.push(`"${(asset.category || '').replace(/"/g, '""')}"`);
+        row.push(`"${(asset.department || '').replace(/"/g, '""')}"`);
+        row.push(Number(asset.value).toFixed(2));
+        row.push(asset.years);
+        row.push(asset.startDate || '');
+        row.push(Number(asset.salvage).toFixed(2));
+        const salvageVal = asset.value * asset.salvage / 100;
+        row.push(salvageVal.toFixed(2));
+        row.push(`"${(asset.remark || '').replace(/"/g, '""')}"`);
+        
+        csv += row.join(',') + '\r\n';
+        totalValue += Number(asset.value);
+        totalSalvage += salvageVal;
     });
+    
+    csv += '\r\n';
+    
+    const totalRow = ['', '合计', '', '', totalValue.toFixed(2), '', '', '', totalSalvage.toFixed(2), ''];
+    csv += totalRow.join(',') + '\r\n';
     
     downloadFile(csv, `资产清单_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8');
 }
